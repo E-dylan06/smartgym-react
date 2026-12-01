@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -28,7 +30,7 @@ const getFechaNormalizada = (f) => {
   if (!f) return '';
   if (typeof f === 'string') return f.substring(0, 10);
   const d = new Date(f);
-  return d.toISOString().substring(0, 10);
+  return calendarKey(d);
 };
 
 // Verifica si una clase es estrictamente futura respecto a la fecha Y hora actual
@@ -67,14 +69,17 @@ export default function ClasesScreen({ navigation }) {
 
   const hoyStr = getHoyStr();
 
+  const requestVersion = useRef(0);
   const fetchHorarios = async () => {
+    const version = ++requestVersion.current;
     try {
       // Consultar en paralelo los horarios disponibles y las reservas del usuario
       const [resHorarios, resReservas] = await Promise.allSettled([
-        api.get(`/horarios?fecha_desde=${hoyStr}`),
+        api.get(`/horarios?fecha_desde=${getHoyStr()}`),
         api.get('/reservas/mis-reservas'),
       ]);
 
+      if (version !== requestVersion.current) return;
       if (resReservas.status === 'fulfilled' && resReservas.value?.data?.ok) {
         const proximas = resReservas.value.data.data?.proximas || [];
         const ids = new Set(
@@ -83,6 +88,7 @@ export default function ClasesScreen({ navigation }) {
         setMisReservasIds(ids);
       }
 
+      if (resHorarios.status === 'rejected') throw resHorarios.reason;
       if (resHorarios.status === 'fulfilled' && resHorarios.value?.data?.ok) {
         const todos = resHorarios.value.data.data.horarios || [];
         // Filtro estricto: sólo clases con fecha y hora estrictamente futuras
@@ -96,9 +102,12 @@ export default function ClasesScreen({ navigation }) {
         ).catch(() => {});
       }
     } catch (err) {
+      if (version !== requestVersion.current) return;
+      setIsOffline(true);
       console.warn('Error al cargar horarios online, leyendo de caché:', err.message);
       try {
         const cached = await AsyncStorage.getItem('@smartgym_cache_horarios');
+        if (version !== requestVersion.current) return;
         if (cached) {
           const parsed = JSON.parse(cached);
           const validos = (parsed.horarios || []).filter((h) =>
@@ -111,14 +120,11 @@ export default function ClasesScreen({ navigation }) {
         console.warn('Error cargando caché de horarios:', cacheErr.message);
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (version === requestVersion.current) { setLoading(false); setRefreshing(false); }
     }
   };
 
-  useEffect(() => {
-    fetchHorarios();
-  }, []);
+  useRefreshOnFocus(fetchHorarios);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -145,7 +151,7 @@ export default function ClasesScreen({ navigation }) {
   const horariosFiltrados = useMemo(() => {
     const manana = new Date();
     manana.setDate(manana.getDate() + 1);
-    const mananaStr = manana.toISOString().substring(0, 10);
+    const mananaStr = calendarKey(manana);
 
     return horarios.filter((h) => {
       // Regla Mandatoria: Excluir clases cuya fecha y hora de inicio ya hayan pasado
@@ -210,7 +216,7 @@ export default function ClasesScreen({ navigation }) {
 
   const renderItem = ({ item }) => {
     const fStr = getFechaNormalizada(item.fecha);
-    const fObj = new Date(item.fecha);
+    const fObj = calendarDate(item.fecha);
     const esHoy = fStr === hoyStr;
     const yaInscrito = misReservasIds.has(item.id_horario);
 
@@ -229,7 +235,6 @@ export default function ClasesScreen({ navigation }) {
           navigation.navigate('DetalleClase', {
             horario: item,
             yaInscrito,
-            onReserved: fetchHorarios,
           })
         }
       >

@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,7 +19,10 @@ import api from '../../config/api';
 
 export default function DetalleClaseScreen({ route, navigation }) {
   const { user } = useAuth();
-  const { horario, onReserved, yaInscrito: yaInscritoParam } = route.params;
+  const { horario: initialHorario, yaInscrito: yaInscritoParam } = route.params;
+  const [horario, setHorario] = useState(initialHorario);
+  const [checking, setChecking] = useState(true);
+  const [checkError, setCheckError] = useState(false);
   const [loading, setLoading] = useState(false);
   const [yaInscrito, setYaInscrito] = useState(Boolean(yaInscritoParam));
   const [advertenciaModal, setAdvertenciaModal] = useState({
@@ -27,7 +32,24 @@ export default function DetalleClaseScreen({ route, navigation }) {
     claseRelacionada: '',
   });
 
-  const fechaObj = new Date(horario.fecha);
+  const requestVersion = useRef(0);
+  const refreshDetail = async () => {
+    const version = ++requestVersion.current;
+    setChecking(true); setCheckError(false);
+    try {
+      const [detail, reservations] = await Promise.all([
+        api.get(`/horarios/${initialHorario.id_horario}`), api.get('/reservas/mis-reservas')
+      ]);
+      if (version !== requestVersion.current) return;
+      if (!detail.data.ok || !reservations.data.ok) throw new Error('Datos no disponibles');
+      setHorario(detail.data.data.horario);
+      setYaInscrito((reservations.data.data.proximas || []).some(r => Number(r.id_horario) === Number(initialHorario.id_horario) && r.estado === 'confirmada'));
+    } catch (e) { if (version === requestVersion.current) setCheckError(true); }
+    finally { if (version === requestVersion.current) setChecking(false); }
+  };
+  useRefreshOnFocus(refreshDetail);
+
+  const fechaObj = calendarDate(horario.fecha);
   const fechaFormateada = fechaObj.toLocaleDateString('es-PE', {
     weekday: 'long',
     day: 'numeric',
@@ -38,6 +60,7 @@ export default function DetalleClaseScreen({ route, navigation }) {
   const porcentajeOcupacion = Math.round((aforoOcupado / horario.capacidad_maxima) * 100);
 
   const handleReservar = async () => {
+    if (checking || checkError || loading || yaInscrito) return;
     try {
       setLoading(true);
       const res = await api.post('/reservas', {
@@ -45,7 +68,10 @@ export default function DetalleClaseScreen({ route, navigation }) {
       });
 
       if (res.data.ok) {
-        if (onReserved) onReserved();
+        setYaInscrito(true);
+        const restantes = res.data.data?.cupos_restantes;
+        if (restantes != null) setHorario(prev => ({ ...prev, cupos_disponibles: Number(restantes), estado: Number(restantes) === 0 ? 'lleno' : 'disponible' }));
+        await refreshDetail();
 
         const adv = res.data.advertencia_descanso || res.data.data?.advertencia_descanso;
         if (adv && adv.requiere_descanso) {
@@ -87,10 +113,12 @@ export default function DetalleClaseScreen({ route, navigation }) {
     navigation.navigate('ReservasTab');
   };
 
-  const sinCupo = horario.cupos_disponibles <= 0 || horario.estado === 'lleno';
+  const sinCupo = horario.cupos_disponibles <= 0 || horario.estado !== 'disponible';
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {checking && <Text style={styles.infoLabel}>Actualizando disponibilidad…</Text>}
+      {checkError && <TouchableOpacity onPress={refreshDetail}><Text style={{color: colors.danger}}>No se pudo verificar la disponibilidad. Toca para reintentar.</Text></TouchableOpacity>}
       {/* Banner de la clase */}
       <View style={styles.headerCard}>
         <Text style={styles.badgeTipo}>
@@ -216,7 +244,7 @@ export default function DetalleClaseScreen({ route, navigation }) {
         <CustomButton
           title={sinCupo ? 'Aforo Completo (Sin Cupos)' : 'Confirmar Reserva de Cupo'}
           onPress={handleReservar}
-          disabled={sinCupo}
+          disabled={sinCupo || checking || checkError}
           loading={loading}
           variant={sinCupo ? 'outline' : 'primary'}
           style={{ marginTop: 12, marginBottom: 30 }}

@@ -1,3 +1,4 @@
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
@@ -82,9 +83,6 @@ export default function CrearHorarioScreen({ navigation }) {
   const hoyStr = getHoyStr();
 
   // Cargar datos iniciales
-  useEffect(() => {
-    cargarDatosIniciales();
-  }, []);
 
   const cargarDatosIniciales = async () => {
     try {
@@ -109,7 +107,7 @@ export default function CrearHorarioScreen({ navigation }) {
       if (resClases.data?.ok) {
         const listaClases = resClases.data.data?.clases || [];
         setClases(listaClases);
-        if (listaClases.length > 0) {
+        if (listaClases.length > 0 && !listaClases.some(c => c.id_clase === selectedClaseId)) {
           setSelectedClaseId(listaClases[0].id_clase);
           // Ajustar hora fin con la duración por defecto
           const duracion = listaClases[0].duracion_minutos || 60;
@@ -132,7 +130,7 @@ export default function CrearHorarioScreen({ navigation }) {
       if (isAdmin && resTrainers?.data?.ok) {
         const listaTrainers = resTrainers.data.data?.entrenadores || [];
         setEntrenadores(listaTrainers);
-        if (listaTrainers.length > 0) {
+        if (listaTrainers.length > 0 && !listaTrainers.some(e => e.id_entrenador === selectedEntrenadorId)) {
           setSelectedEntrenadorId(listaTrainers[0].id_entrenador);
         }
       }
@@ -142,6 +140,8 @@ export default function CrearHorarioScreen({ navigation }) {
       setLoadingData(false);
     }
   };
+
+  useRefreshOnFocus(cargarDatosIniciales);
 
   // Cuando cambia la clase seleccionada, actualizar la sugerencia de horaFin
   const handleSelectClase = (clase) => {

@@ -1,3 +1,4 @@
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -39,9 +40,7 @@ export default function ProfileScreen({ navigation }) {
     }
   };
 
-  useEffect(() => {
-    fetchPerfil();
-  }, []);
+  useRefreshOnFocus(fetchPerfil);
 
   const onRefresh = () => {
     setRefreshing(true);

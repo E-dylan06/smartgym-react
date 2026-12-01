@@ -1,162 +1,62 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as LocalAuthentication from 'expo-local-authentication';
-import api from '../config/api';
-
+import api, { setInvalidSessionHandler } from '../config/api';
+import { getToken, saveToken, clearToken, clearPrivateCache } from '../config/session';
 const AuthContext = createContext();
-
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isBiometricSupported, setIsBiometricSupported] = useState(false);
-
-  // Inicializar sesión desde AsyncStorage
+  const logout = async () => {
+    setUser(null); setToken(null);
+    await clearToken(); await clearPrivateCache();
+  };
+  const restore = async () => {
+    const stored = await getToken();
+    if (!stored) return { ok: false, message: 'Primero inicia sesión con tu contraseña.' };
+    const res = await api.get('/auth/me');
+    if (!res.data.ok) return { ok: false, message: 'Sesión inválida.' };
+    setUser(res.data.data.usuario); setToken(stored);
+    return { ok: true };
+  };
   useEffect(() => {
-    const loadSession = async () => {
+    setInvalidSessionHandler(logout);
+    (async () => {
       try {
-        const storedToken = await AsyncStorage.getItem('@smartgym_token');
-        const storedUser = await AsyncStorage.getItem('@smartgym_user');
-
-        if (storedToken && storedUser) {
-          setToken(storedToken);
-          setUser(JSON.parse(storedUser));
-
-          // Verificar validez del token con /auth/me en segundo plano
-          try {
-            const res = await api.get('/auth/me');
-            if (res.data.ok) {
-              setUser(res.data.data.usuario);
-              await AsyncStorage.setItem('@smartgym_user', JSON.stringify(res.data.data.usuario));
-            }
-          } catch (err) {
-            // Si el token expiró (401), cerrar sesión
-            if (err.response?.status === 401) {
-              await AsyncStorage.multiRemove(['@smartgym_token', '@smartgym_user']);
-              setToken(null);
-              setUser(null);
-            }
-          }
-        }
-
-        // Comprobar soporte biométrico
-        const compatible = await LocalAuthentication.hasHardwareAsync();
-        const enrolled = await LocalAuthentication.isEnrolledAsync();
-        setIsBiometricSupported(compatible && enrolled);
-      } catch (e) {
-        console.error('Error al restaurar sesión:', e);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    loadSession();
+        // Las sesiones antiguas en almacenamiento sin cifrar se eliminan.
+        await AsyncStorage.multiRemove(['@smartgym_token','@smartgym_user']);
+        const biometric = await LocalAuthentication.hasHardwareAsync() && await LocalAuthentication.isEnrolledAsync();
+        setIsBiometricSupported(biometric);
+        // Si hay biometría, el usuario desbloquea la sesión desde el login.
+        if (!biometric && await getToken()) await restore();
+      } catch (error) { console.warn('No se pudo restaurar sesión:', error.message); }
+      finally { setIsLoading(false); }
+    })();
+    return () => setInvalidSessionHandler(null);
   }, []);
-
-  // Iniciar sesión
+  const startSession = async (res) => {
+    if (!res.data.ok) return { ok: false, message: res.data.message };
+    const { usuario, token: jwtToken } = res.data.data;
+    await clearPrivateCache(); await saveToken(jwtToken);
+    setUser(usuario); setToken(jwtToken);
+    return { ok: true, usuario };
+  };
   const login = async (loginIdentifier, contrasenia) => {
-    const res = await api.post('/auth/login', {
-      login: loginIdentifier,
-      contrasenia,
-    });
-
-    if (res.data.ok) {
-      const { usuario, token: jwtToken } = res.data.data;
-      setToken(jwtToken);
-      setUser(usuario);
-
-      await AsyncStorage.setItem('@smartgym_token', jwtToken);
-      await AsyncStorage.setItem('@smartgym_user', JSON.stringify(usuario));
-      await AsyncStorage.setItem('@smartgym_last_login', loginIdentifier);
-
-      return { ok: true, usuario };
-    }
-    return { ok: false, message: res.data.message };
+    const result = await startSession(await api.post('/auth/login', { login: loginIdentifier, contrasenia }));
+    if (result.ok) await AsyncStorage.setItem('@smartgym_last_login', loginIdentifier);
+    return result;
   };
-
-  // Registro de usuario
-  const register = async (userData) => {
-    const res = await api.post('/auth/register', userData);
-
-    if (res.data.ok) {
-      const { usuario, token: jwtToken } = res.data.data;
-      setToken(jwtToken);
-      setUser(usuario);
-
-      await AsyncStorage.setItem('@smartgym_token', jwtToken);
-      await AsyncStorage.setItem('@smartgym_user', JSON.stringify(usuario));
-
-      return { ok: true, usuario };
-    }
-    return { ok: false, message: res.data.message };
-  };
-
-  // Autenticación biométrica (Huella / FaceID)
+  const register = async userData => startSession(await api.post('/auth/register', userData));
   const authenticateWithBiometrics = async () => {
     try {
-      if (!isBiometricSupported) {
-        return { ok: false, message: 'Tu dispositivo no tiene biometría configurada' };
-      }
-
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Ingresa a SmartGym con tu huella o FaceID',
-        fallbackLabel: 'Usar contraseña',
-      });
-
-      if (result.success) {
-        const storedToken = await AsyncStorage.getItem('@smartgym_token');
-        const storedUser = await AsyncStorage.getItem('@smartgym_user');
-
-        if (storedToken && storedUser) {
-          setToken(storedToken);
-          setUser(JSON.parse(storedUser));
-          return { ok: true };
-        } else {
-          return { ok: false, message: 'Primero inicia sesión con contraseña una vez para recordar tu acceso' };
-        }
-      }
-      return { ok: false, message: 'Autenticación biométrica cancelada' };
-    } catch (e) {
-      return { ok: false, message: e.message };
-    }
+      if (!isBiometricSupported) return { ok: false, message: 'Biometría no configurada.' };
+      const result = await LocalAuthentication.authenticateAsync({ promptMessage: 'Desbloquea SmartGym', fallbackLabel: 'Usar contraseña' });
+      return result.success ? await restore() : { ok: false, message: 'Autenticación cancelada.' };
+    } catch (e) { return { ok: false, message: e.response?.data?.message || e.message }; }
   };
-
-  // Actualizar datos del usuario en memoria y almacenamiento local
-  const updateUserData = async (newUserData) => {
-    const updated = { ...user, ...newUserData };
-    setUser(updated);
-    await AsyncStorage.setItem('@smartgym_user', JSON.stringify(updated));
-  };
-
-  // Cerrar sesión
-  const logout = async () => {
-    try {
-      await AsyncStorage.multiRemove(['@smartgym_token', '@smartgym_user']);
-      setToken(null);
-      setUser(null);
-    } catch (e) {
-      console.error('Error al cerrar sesión:', e);
-    }
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        isLoading,
-        isAuthenticated: !!token,
-        isBiometricSupported,
-        login,
-        register,
-        logout,
-        updateUserData,
-        authenticateWithBiometrics,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+  const updateUserData = async data => setUser(prev => ({ ...prev, ...data }));
+  return <AuthContext.Provider value={{user,token,isLoading,isAuthenticated:!!token,isBiometricSupported,login,register,logout,updateUserData,authenticateWithBiometrics}}>{children}</AuthContext.Provider>;
 };
-
 export const useAuth = () => useContext(AuthContext);

@@ -1,3 +1,4 @@
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -13,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import Card from '../../components/Card';
 import api from '../../config/api';
+import { exportReport } from '../../services/reportPdf';
 
 export default function AdminReportesScreen() {
   const [activeTab, setActiveTab] = useState('asistencias'); // 'asistencias' | 'entrenadores'
@@ -20,8 +22,11 @@ export default function AdminReportesScreen() {
   const [reporteCoaches, setReporteCoaches] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting,setExporting] = useState(false);
+  const [error,setError] = useState(null);
 
   const fetchReportes = async () => {
+    setError(null);
     try {
       const [resAsist, resCoaches] = await Promise.all([
         api.get('/admin/reportes/asistencias'),
@@ -35,28 +40,31 @@ export default function AdminReportesScreen() {
         setReporteCoaches(resCoaches.data.data);
       }
     } catch (err) {
-      console.warn('Error al cargar reportes:', err.message);
+      setError('No se pudieron cargar los reportes. Desliza para reintentar.');
+      setReporteAsistencias(null); setReporteCoaches(null);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
-  useEffect(() => {
-    fetchReportes();
-  }, []);
+  useRefreshOnFocus(fetchReportes);
 
   const onRefresh = () => {
     setRefreshing(true);
     fetchReportes();
   };
 
-  const handleExportarSimulado = (tipo) => {
-    Alert.alert(
-      'Exportar Reporte',
-      `Se ha generado el archivo estructurado de ${tipo} en formato CSV/Excel (UTF-8 con soporte para tildes y caracteres especiales). Los datos están listos para auditoría y contabilidad.`,
-      [{ text: 'Entendido' }]
-    );
+  const handleExportar = async tipo => {
+    if (exporting || refreshing) return;
+    setExporting(true);
+    try {
+      const res = await api.get(`/admin/reportes/${tipo}`);
+      if (!res.data.ok) throw new Error('No hay datos disponibles');
+      if (tipo === 'asistencias') setReporteAsistencias(res.data.data); else setReporteCoaches(res.data.data);
+      await exportReport(tipo,res.data.data);
+    } catch (e) { Alert.alert('No se pudo exportar el PDF', e.response?.data?.message || e.message); }
+    finally { setExporting(false); }
   };
 
   const kpisAsist = reporteAsistencias?.kpis || {};
@@ -122,7 +130,7 @@ export default function AdminReportesScreen() {
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Procesando métricas y reportes...</Text>
         </View>
-      ) : activeTab === 'asistencias' ? (
+      ) : error ? (<Text style={styles.loadingText}>{error}</Text>) : activeTab === 'asistencias' ? (
         <>
           {/* KPIs Asistencias */}
           <View style={styles.kpiRow}>
@@ -135,9 +143,9 @@ export default function AdminReportesScreen() {
             <Card style={styles.kpiBox}>
               <Text style={styles.kpiLabel}>Tasa Asistencia</Text>
               <Text style={[styles.kpiNumber, { color: colors.secondary }]}>
-                {kpisAsist.tasa_asistencia_pct || 0}%
+                {kpisAsist.tasa_asistencia_pct == null ? "—" : `${kpisAsist.tasa_asistencia_pct}%`}
               </Text>
-              <Text style={styles.kpiSub}>Asistieron / Inscritos</Text>
+              <Text style={styles.kpiSub}>Asistieron / Marcadas</Text>
             </Card>
 
             <Card style={styles.kpiBox}>
@@ -152,10 +160,11 @@ export default function AdminReportesScreen() {
           {/* Botón Exportar */}
           <TouchableOpacity
             style={styles.exportBtn}
-            onPress={() => handleExportarSimulado('Asistencias y Aforos')}
+            disabled={exporting || refreshing || !reporteAsistencias}
+            onPress={() => handleExportar('asistencias')}
           >
             <Ionicons name="download-outline" size={16} color="#FFF" style={{ marginRight: 8 }} />
-            <Text style={styles.exportBtnText}>Exportar Reporte a Excel / CSV</Text>
+            <Text style={styles.exportBtnText}>{exporting ? 'Generando PDF...' : 'Exportar Reporte a PDF'}</Text>
           </TouchableOpacity>
 
           {/* Desglose por disciplina */}
@@ -174,7 +183,7 @@ export default function AdminReportesScreen() {
                 <Text style={styles.statDetail}>
                   Efectividad:{' '}
                   <Text style={{ color: colors.accent, fontWeight: '700' }}>
-                    {disc.inscritos > 0 ? Math.round((disc.asistieron / disc.inscritos) * 100) : 0}%
+                    {disc.asistieron + disc.faltaron > 0 ? `${Math.round(disc.asistieron / (disc.asistieron + disc.faltaron) * 100)}%` : "—"}
                   </Text>
                 </Text>
               </View>
@@ -219,7 +228,7 @@ export default function AdminReportesScreen() {
             <Card style={styles.kpiBox}>
               <Text style={styles.kpiLabel}>Horas Dictadas</Text>
               <Text style={[styles.kpiNumber, { color: colors.primary }]}>
-                {kpisCoaches.total_horas_dictadas || 0}h
+                {Number(kpisCoaches.total_horas_dictadas || 0).toFixed(2)}h
               </Text>
               <Text style={styles.kpiSub}>Acumuladas</Text>
             </Card>
@@ -236,10 +245,11 @@ export default function AdminReportesScreen() {
           {/* Botón Exportar */}
           <TouchableOpacity
             style={styles.exportBtn}
-            onPress={() => handleExportarSimulado('Horas y Honorarios de Entrenadores')}
+            disabled={exporting || refreshing || !reporteCoaches}
+            onPress={() => handleExportar('entrenadores')}
           >
             <Ionicons name="download-outline" size={16} color="#FFF" style={{ marginRight: 8 }} />
-            <Text style={styles.exportBtnText}>Exportar Nómina a Excel / CSV</Text>
+            <Text style={styles.exportBtnText}>{exporting ? 'Generando PDF...' : 'Exportar Nómina a PDF'}</Text>
           </TouchableOpacity>
 
           {/* Tarjetas por entrenador */}
@@ -264,7 +274,7 @@ export default function AdminReportesScreen() {
                   <Text style={styles.coachStatLbl}>Clases dictadas</Text>
                 </View>
                 <View style={styles.coachStatItem}>
-                  <Text style={[styles.coachStatVal, { color: colors.primary }]}>{coach.horas_dictadas}h</Text>
+                  <Text style={[styles.coachStatVal, { color: colors.primary }]}>{Number(coach.horas_dictadas || 0).toFixed(2)}h</Text>
                   <Text style={styles.coachStatLbl}>Horas reloj</Text>
                 </View>
                 <View style={styles.coachStatItem}>

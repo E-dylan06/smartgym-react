@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -47,7 +49,7 @@ const getFechaNormalizada = (f) => {
 const esHorarioFuturo = (fechaStr, horaInicioStr) => {
   if (!fechaStr) return false;
   try {
-    const fStr = typeof fechaStr === 'string' ? fechaStr.substring(0, 10) : new Date(fechaStr).toISOString().substring(0, 10);
+    const fStr = typeof fechaStr === 'string' ? fechaStr.substring(0, 10) : calendarKey(fechaStr);
     const hStr = (horaInicioStr || '00:00:00').substring(0, 8);
     const [y, m, d] = fStr.split('-').map(Number);
     const [hh, mm, ss] = hStr.split(':').map(Number);
@@ -62,7 +64,7 @@ const esHorarioFuturo = (fechaStr, horaInicioStr) => {
 const dentroDeUnaSemana = (fechaStr) => {
   if (!fechaStr) return false;
   try {
-    const fStr = typeof fechaStr === 'string' ? fechaStr.substring(0, 10) : new Date(fechaStr).toISOString().substring(0, 10);
+    const fStr = typeof fechaStr === 'string' ? fechaStr.substring(0, 10) : calendarKey(fechaStr);
     const dLimite = new Date();
     dLimite.setDate(dLimite.getDate() + 7);
     const y = dLimite.getFullYear();
@@ -102,7 +104,7 @@ const formatearFecha = (f) => {
       month: 'short',
     });
   }
-  return new Date(f).toLocaleDateString('es-PE', {
+  return calendarDate(f).toLocaleDateString('es-PE', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -138,9 +140,12 @@ export default function MisReservasScreen() {
   const [motivoTexto, setMotivoTexto] = useState('');
   const [guardandoReprogramacion, setGuardandoReprogramacion] = useState(false);
 
+  const requestVersion = useRef(0);
   const fetchReservas = async () => {
+    const version = ++requestVersion.current;
     try {
       const res = await api.get('/reservas/mis-reservas');
+      if (version !== requestVersion.current) return;
       if (res.data.ok) {
         const prox = res.data.data.proximas || [];
         const hist = res.data.data.historial || [];
@@ -154,9 +159,12 @@ export default function MisReservasScreen() {
         ).catch(() => {});
       }
     } catch (err) {
+      if (version !== requestVersion.current) return;
+      setIsOffline(true);
       console.warn('Error al cargar reservas online, leyendo de caché:', err.message);
       try {
         const cached = await AsyncStorage.getItem('@smartgym_cache_reservas');
+        if (version !== requestVersion.current) return;
         if (cached) {
           const parsed = JSON.parse(cached);
           setProximas(parsed.proximas || []);
@@ -167,14 +175,11 @@ export default function MisReservasScreen() {
         console.warn('Error cargando caché de reservas:', cacheErr.message);
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (version === requestVersion.current) { setLoading(false); setRefreshing(false); }
     }
   };
 
-  useEffect(() => {
-    fetchReservas();
-  }, []);
+  useRefreshOnFocus(fetchReservas);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -188,7 +193,7 @@ export default function MisReservasScreen() {
     try {
       const fStr = typeof item.fecha === 'string'
         ? item.fecha.substring(0, 10)
-        : new Date(item.fecha).toISOString().substring(0, 10);
+        : calendarKey(item.fecha);
       const hStr = (item.hora_inicio || '00:00:00').substring(0, 8);
       const [y, m, d] = fStr.split('-').map(Number);
       const [hh, mm, ss] = hStr.split(':').map(Number);
@@ -229,8 +234,8 @@ export default function MisReservasScreen() {
       setCancelingId(idReserva);
       const res = await api.put(`/reservas/${idReserva}/cancelar`);
       if (res.data.ok) {
+        await fetchReservas();
         Alert.alert('Cancelada', 'Tu reserva ha sido cancelada y el cupo fue devuelto exitosamente.');
-        fetchReservas();
       }
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Error al cancelar la reserva';
@@ -303,10 +308,12 @@ export default function MisReservasScreen() {
 
       if (res.data.ok) {
         setModalVisible(false);
+        setFiltroDisciplina('todas'); setFiltroFecha('todas'); setFechaExacta(null); setSearch('');
+        await fetchReservas();
         Alert.alert(
           '¡Reprogramación Exitosa!',
           'Tu clase ha sido reprogramada. Tu cupo en el horario anterior fue liberado inmediatamente.',
-          [{ text: 'Entendido', onPress: fetchReservas }]
+          [{ text: 'Entendido' }]
         );
       }
     } catch (err) {
@@ -474,17 +481,10 @@ export default function MisReservasScreen() {
 
   // Render del estado de asistencia: Verde con check "Asistió", Rojo con cruz "No asistió", Azul "Pendiente"
   const renderIndicadorAsistencia = (item) => {
-    const fStr = typeof item.fecha === 'string'
-      ? item.fecha.substring(0, 10)
-      : new Date(item.fecha).toISOString().substring(0, 10);
-    const hStr = (item.hora_inicio || '00:00:00').substring(0, 8);
-    const [y, m, d] = fStr.split('-').map(Number);
-    const [hh, mm] = hStr.split(':').map(Number);
-    const fechaHoraClase = new Date(y, m - 1, d, hh, mm || 0);
-    const yaOcurrio = fechaHoraClase < new Date();
+    const estadoAsistencia = attendanceStatus(item.asistio, item.asistencia_fecha, item.estado);
 
     // 1. Sí asistió (Verde)
-    if (item.asistio === 'si' || item.asistio === true || item.asistio === 1) {
+    if (estadoAsistencia === 'si') {
       return (
         <View style={[styles.asistenciaBadge, styles.asistenciaBadgeVerde]}>
           <Ionicons name="checkmark-circle" size={14} color="#10B981" style={{ marginRight: 5 }} />
@@ -493,8 +493,8 @@ export default function MisReservasScreen() {
       );
     }
 
-    // 2. No asistió (Rojo - en clases pasadas no registradas o marcadas como 'no')
-    if (item.asistio === 'no' || (yaOcurrio && item.estado !== 'cancelada')) {
+    // 2. Ausencia registrada explícitamente
+    if (estadoAsistencia === 'no') {
       return (
         <View style={[styles.asistenciaBadge, styles.asistenciaBadgeRojo]}>
           <Ionicons name="close-circle" size={14} color="#EF4444" style={{ marginRight: 5 }} />
@@ -513,18 +513,18 @@ export default function MisReservasScreen() {
       );
     }
 
-    // 4. Pendiente (Clase futura)
+    // 4. Pendiente de marcación
     return (
       <View style={[styles.asistenciaBadge, styles.asistenciaBadgeAzul]}>
         <Ionicons name="hourglass-outline" size={14} color="#38BDF8" style={{ marginRight: 5 }} />
-        <Text style={styles.asistenciaTextAzul}>Pendiente de sesión</Text>
+        <Text style={styles.asistenciaTextAzul}>Asistencia pendiente</Text>
       </View>
     );
   };
 
   const renderItem = ({ item }) => {
     const fechaFormateada = formatearFecha(item.fecha);
-    const puedeModificar = esClaseModificable(item);
+    const puedeModificar = !isOffline && esClaseModificable(item);
 
     return (
       <Card style={styles.card}>
@@ -579,7 +579,7 @@ export default function MisReservasScreen() {
               onPress={() => abrirModalReprogramar(item)}
             >
               <Ionicons name="repeat" size={15} color={colors.primary} style={{ marginRight: 6 }} />
-              <Text style={styles.reprogramButtonText}>Reprogramar (>1h)</Text>
+              <Text style={styles.reprogramButtonText}>Reprogramar (&gt;1h)</Text>
             </TouchableOpacity>
 
             <TouchableOpacity

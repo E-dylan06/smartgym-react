@@ -1,3 +1,5 @@
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -16,7 +18,7 @@ import Card from '../../components/Card';
 import api from '../../config/api';
 
 export default function AlumnosClaseScreen({ route, navigation }) {
-  const { horario } = route.params;
+  const [horario, setHorario] = useState(route.params.horario);
   const [alumnos, setAlumnos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -28,6 +30,7 @@ export default function AlumnosClaseScreen({ route, navigation }) {
       const res = await api.get(`/entrenadores/clases/${horario.id_horario}/alumnos`);
       if (res.data.ok) {
         setAlumnos(res.data.data.alumnos || []);
+        if (res.data.data.horario) setHorario(res.data.data.horario);
       }
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Error al obtener alumnos';
@@ -38,9 +41,7 @@ export default function AlumnosClaseScreen({ route, navigation }) {
     }
   };
 
-  useEffect(() => {
-    fetchAlumnos();
-  }, []);
+  useRefreshOnFocus(fetchAlumnos);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -59,7 +60,7 @@ export default function AlumnosClaseScreen({ route, navigation }) {
         // Actualizar localmente el alumno en la lista
         setAlumnos((prev) =>
           prev.map((al) =>
-            al.id_reserva === idReserva ? { ...al, asistio: asistioValor } : al
+            al.id_reserva === idReserva ? { ...al, asistio: asistioValor, fecha_marcado: new Date().toISOString() } : al
           )
         );
       }
@@ -71,15 +72,15 @@ export default function AlumnosClaseScreen({ route, navigation }) {
     }
   };
 
-  const fechaObj = new Date(horario.fecha);
+  const fechaObj = calendarDate(horario.fecha);
   const fechaFormateada = fechaObj.toLocaleDateString('es-PE', {
     weekday: 'long',
     day: 'numeric',
     month: 'short',
   });
 
-  const presentesCount = alumnos.filter((a) => a.asistio === 'si').length;
-  const ausentesCount = alumnos.filter((a) => a.asistio === 'no').length;
+  const presentesCount = alumnos.filter((a) => attendanceStatus(a.asistio, a.fecha_marcado) === 'si').length;
+  const ausentesCount = alumnos.filter((a) => attendanceStatus(a.asistio, a.fecha_marcado) === 'no').length;
 
   const alumnosFiltrados = alumnos.filter((a) => {
     if (!search.trim()) return true;
@@ -92,8 +93,8 @@ export default function AlumnosClaseScreen({ route, navigation }) {
   });
 
   const renderItem = ({ item }) => {
-    const isPresente = item.asistio === 'si';
-    const isAusente = item.asistio === 'no';
+    const isPresente = attendanceStatus(item.asistio, item.fecha_marcado) === 'si';
+    const isAusente = attendanceStatus(item.asistio, item.fecha_marcado) === 'no';
     const isProcessing = markingId === item.id_reserva;
 
     return (
@@ -238,6 +239,7 @@ export default function AlumnosClaseScreen({ route, navigation }) {
             <Text style={[styles.statPillVal, { color: colors.danger }]}>{ausentesCount}</Text>
           </View>
         </View>
+        <Text style={styles.claseFecha}>Pendientes de marcar: {alumnos.length - presentesCount - ausentesCount}</Text>
       </View>
 
       {/* Buscador de Alumno */}
