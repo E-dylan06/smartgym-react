@@ -16,18 +16,16 @@ import api from '../../config/api';
 
 export default function ResetPasswordScreen({ route, navigation }) {
   const initialEmail = route.params?.correo || '';
-  const demoCode = route.params?.codigoDemo || '';
 
   const [correo, setCorreo] = useState(initialEmail);
-  const [codigo, setCodigo] = useState(demoCode);
+  const [codigo, setCodigo] = useState('');
   const [nuevaContrasenia, setNuevaContrasenia] = useState('');
   const [confirmarContrasenia, setConfirmarContrasenia] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (demoCode) setCodigo(demoCode);
     if (initialEmail) setCorreo(initialEmail);
-  }, [demoCode, initialEmail]);
+  }, [initialEmail]);
 
   const handleReset = async () => {
     if (!correo.trim() || !codigo.trim() || !nuevaContrasenia.trim()) {

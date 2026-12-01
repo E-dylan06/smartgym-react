@@ -1,6 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getToken } from '../config/session';
 import io from 'socket.io-client';
 import { getServerUrl } from '../config/api';
 
@@ -8,6 +8,8 @@ import { getServerUrl } from '../config/api';
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
   }),
@@ -75,7 +77,7 @@ export const registerForPushNotificationsAsync = async (apiClient) => {
     });
 
     if (tokenData?.data) {
-      console.log('📱 Expo Push Token registrado:', tokenData.data);
+
       if (apiClient) {
         await apiClient.post('/notificaciones/token', { token: tokenData.data }).catch(() => {});
       }
@@ -101,7 +103,7 @@ export const connectNotificationSocket = async (user, onNotificationReceived, ex
       socket.disconnect();
     }
 
-    const token = explicitToken || user?.token || (await AsyncStorage.getItem('@smartgym_token'));
+    const token = explicitToken || user?.token || (await getToken());
 
     console.log(`📡 Conectando Socket.IO para notificaciones en: ${serverUrl}`);
 
@@ -118,13 +120,7 @@ export const connectNotificationSocket = async (user, onNotificationReceived, ex
 
     socket.on('connect', () => {
       console.log(`✅ Conectado a Socket.IO con ID: ${socket.id}`);
-      if (user) {
-        socket.emit('registrar_usuario', {
-          id_usuario: user.id_usuario,
-          rol: user.rol || user.rol_nombre,
-          token: token || '',
-        });
-      }
+
     });
 
     // Escuchar la señal 'notificacion' emitida por el backend

@@ -1,3 +1,4 @@
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -43,9 +44,7 @@ export default function AdminUsuariosScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchUsuarios();
-  }, []);
+  useRefreshOnFocus(fetchUsuarios);
 
   const onRefresh = () => {
     setRefreshing(true);

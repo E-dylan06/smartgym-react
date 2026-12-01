@@ -17,7 +17,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import CustomInput from '../../components/CustomInput';
 import CustomButton from '../../components/CustomButton';
-import { DEFAULT_HOST } from '../../config/api';
+import { clearToken, clearPrivateCache } from '../../config/session';
+import { DEFAULT_HOST, normalizeServer } from '../../config/api';
 
 export default function LoginScreen({ navigation }) {
   const { login, authenticateWithBiometrics, isBiometricSupported } = useAuth();
@@ -42,9 +43,13 @@ export default function LoginScreen({ navigation }) {
   }, []);
 
   const handleSaveHost = async () => {
-    await AsyncStorage.setItem('@smartgym_server_host', serverHost.trim());
-    setModalVisible(false);
-    Alert.alert('Configuración guardada', `Servidor configurado en: ${serverHost.trim()}:3000`);
+    try {
+      const origin = normalizeServer(serverHost);
+      await clearToken(); await clearPrivateCache();
+      await AsyncStorage.setItem('@smartgym_server_host', origin);
+      setModalVisible(false);
+      Alert.alert('Configuración guardada', origin);
+    } catch (e) { Alert.alert('Servidor inválido', e.message); }
   };
 
   const handleLogin = async () => {
@@ -149,7 +154,7 @@ export default function LoginScreen({ navigation }) {
             style={styles.configServerButton}
             onPress={() => setModalVisible(true)}
           >
-            <Text style={styles.configServerText}>⚙️ Configurar IP del Servidor ({serverHost})</Text>
+            <Text style={styles.configServerText}>⚙️ Configurar servidor (IP o HTTPS) ({serverHost})</Text>
           </TouchableOpacity>
         </View>
 
@@ -157,18 +162,20 @@ export default function LoginScreen({ navigation }) {
         <Modal visible={modalVisible} transparent animationType="fade">
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
-              <Text style={styles.modalTitle}>IP del Servidor Backend</Text>
+              <Text style={styles.modalTitle}>Dirección del servidor backend</Text>
               <Text style={styles.modalDescription}>
-                Ingresa la dirección IP de tu computadora para que tu teléfono se conecte por Wi-Fi.
+                Ingresa la IP local de tu computadora o la URL HTTPS del backend publicado, sin /api.
               </Text>
               <TextInput
                 value={serverHost}
                 onChangeText={setServerHost}
                 style={styles.ipInput}
-                placeholder="192.168.0.106"
+                placeholder="192.168.0.106 o https://servidor"
+                autoCapitalize="none"
+                autoCorrect={false}
                 placeholderTextColor={colors.textMuted}
               />
-              <CustomButton title="Guardar IP" onPress={handleSaveHost} />
+              <CustomButton title="Guardar servidor" onPress={handleSaveHost} />
               <TouchableOpacity
                 onPress={() => setModalVisible(false)}
                 style={{ marginTop: 10, alignItems: 'center' }}

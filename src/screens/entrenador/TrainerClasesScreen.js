@@ -1,3 +1,5 @@
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
@@ -57,7 +59,7 @@ export default function TrainerClasesScreen({ navigation }) {
   const clasesFiltradas = useMemo(() => {
     if (filtroBandeja === 'hoy') {
       return clases.filter((c) => {
-        const fStr = typeof c.fecha === 'string' ? c.fecha.substring(0, 10) : new Date(c.fecha).toISOString().substring(0, 10);
+        const fStr = typeof c.fecha === 'string' ? c.fecha.substring(0, 10) : calendarKey(c.fecha);
         return fStr === hoyStr;
       });
     }
@@ -66,7 +68,7 @@ export default function TrainerClasesScreen({ navigation }) {
 
   const totalClasesHoy = useMemo(() => {
     return clases.filter((c) => {
-      const fStr = typeof c.fecha === 'string' ? c.fecha.substring(0, 10) : new Date(c.fecha).toISOString().substring(0, 10);
+      const fStr = typeof c.fecha === 'string' ? c.fecha.substring(0, 10) : calendarKey(c.fecha);
       return fStr === hoyStr;
     }).length;
   }, [clases, hoyStr]);
@@ -96,7 +98,7 @@ export default function TrainerClasesScreen({ navigation }) {
     for (let i = 1; i <= 6; i++) {
       const d = new Date();
       d.setDate(d.getDate() + i);
-      const iso = d.toISOString().split('T')[0];
+      const iso = calendarKey(d);
       const label =
         i === 1
           ? 'Mañana'
@@ -125,9 +127,7 @@ export default function TrainerClasesScreen({ navigation }) {
     }
   };
 
-  useEffect(() => {
-    fetchMisClases();
-  }, []);
+  useRefreshOnFocus(fetchMisClases);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -236,7 +236,7 @@ export default function TrainerClasesScreen({ navigation }) {
   };
 
   const renderItem = ({ item }) => {
-    const fechaObj = new Date(item.fecha);
+    const fechaObj = calendarDate(item.fecha);
     const fechaFormateada = fechaObj.toLocaleDateString('es-PE', {
       weekday: 'short',
       day: 'numeric',
@@ -317,7 +317,7 @@ export default function TrainerClasesScreen({ navigation }) {
             onPress={() => abrirModalReprogramar(item)}
           >
             <Ionicons name="time-outline" size={14} color={colors.accent} style={{ marginRight: 4 }} />
-            <Text style={[styles.coachActionBtnText, { color: colors.accent }]}>Reprogramar (>24h)</Text>
+            <Text style={[styles.coachActionBtnText, { color: colors.accent }]}>Reprogramar (&gt;24h)</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

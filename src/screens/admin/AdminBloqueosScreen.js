@@ -1,3 +1,5 @@
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -49,9 +51,7 @@ export default function AdminBloqueosScreen() {
     }
   };
 
-  useEffect(() => {
-    fetchBloqueos();
-  }, []);
+  useRefreshOnFocus(fetchBloqueos);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -61,7 +61,7 @@ export default function AdminBloqueosScreen() {
   const abrirModalCrear = () => {
     const manana = new Date();
     manana.setDate(manana.getDate() + 1);
-    setFechaInput(manana.toISOString().split('T')[0]);
+    setFechaInput(calendarKey(manana));
     setMotivoInput('');
     setTipoInput(TIPOS_BLOQUEO[0].id);
     setModalVisible(true);

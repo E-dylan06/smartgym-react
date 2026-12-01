@@ -1,3 +1,5 @@
+import { calendarKey, calendarDate, attendanceStatus } from '../../utils/calendar';
+import useRefreshOnFocus from '../../hooks/useRefreshOnFocus';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -92,9 +94,7 @@ export default function HomeScreen({ navigation }) {
     }
   };
 
-  useEffect(() => {
-    fetchDashboard();
-  }, [user]);
+  useRefreshOnFocus(fetchDashboard);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -246,11 +246,11 @@ export default function HomeScreen({ navigation }) {
                   </View>
                 </View>
                 <Text style={[styles.kpiValue, { color: '#F59E0B' }]}>
-                  {kpis.tasaAsistencia || 0}%
+                  {kpis.tasaAsistencia == null ? "—" : `${kpis.tasaAsistencia}%`}
                 </Text>
                 <Text style={styles.kpiLabel}>Tasa de Asistencia</Text>
                 <Text style={styles.kpiSubtext}>
-                  {kpis.totalAsistieron || 0} asistencias registradas
+                  {kpis.totalAsistieron || 0} presentes / {kpis.totalMarcadas || 0} marcas
                 </Text>
               </Card>
             </View>
@@ -542,7 +542,7 @@ export default function HomeScreen({ navigation }) {
             <View style={styles.iconTextRow}>
               <Ionicons name="calendar-outline" size={13} color={colors.textSecondary} style={{ marginRight: 4 }} />
               <Text style={styles.resDate}>
-                {new Date(proximaReserva.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })}
+                {calendarDate(proximaReserva.fecha).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })}
               </Text>
             </View>
           </View>

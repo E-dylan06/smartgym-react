@@ -31,17 +31,15 @@ export default function ForgotPasswordScreen({ navigation }) {
       });
 
       if (res.data.ok) {
-        const codigo = res.data.data?.codigo_demo;
         Alert.alert(
-          'Código Generado',
-          `Se envió tu código de recuperación.\n\nCódigo de prueba: ${codigo}\n\nUsa este código en la siguiente pantalla.`,
+          'Revisa tu correo',
+          'Si existe una cuenta activa, recibirás un código de recuperación. Ingresa el código recibido en la siguiente pantalla.',
           [
             {
               text: 'Continuar',
               onPress: () =>
                 navigation.navigate('ResetPassword', {
                   correo: correo.trim(),
-                  codigoDemo: codigo,
                 }),
             },
           ]
